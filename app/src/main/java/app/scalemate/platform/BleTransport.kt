@@ -36,6 +36,7 @@ class BleTransport(private val context: Context) : ScaleTransport {
     private var generation = 0
     private var active = false
     private var mode = Mode.IDLE
+    private var credential: ByteArray? = null
 
     private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
     private var scanCallback: ScanCallback? = null
@@ -111,10 +112,12 @@ class BleTransport(private val context: Context) : ScaleTransport {
     override fun start(
         address: String,
         model: ScaleModel,
+        credential: ByteArray?,
         received: (ScaleFrame, Long) -> Unit,
         failure: (Int) -> Unit,
     ) {
         stop()
+        this.credential = credential
         val token = generation
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
         if (adapter == null || !adapter.isEnabled) {
@@ -143,7 +146,7 @@ class BleTransport(private val context: Context) : ScaleTransport {
                 if (!isCurrent(token, Mode.SCAN)) return
                 if (!result.device.address.equals(address, ignoreCase = true)) return
                 val advertisement = result.advertisement() ?: return
-                val detected = ScaleProtocols.parse(advertisement, model.adapterId) ?: return
+                val detected = ScaleProtocols.parse(advertisement, model.adapterId, credential) ?: return
                 if (detected.model.id != model.id) return
                 main.post {
                     if (isCurrent(token, Mode.SCAN)) {
@@ -418,6 +421,7 @@ class BleTransport(private val context: Context) : ScaleTransport {
         generation++
         active = false
         mode = Mode.IDLE
+        credential = null
         cleanupScan()
         cleanupGatt()
         failureCallback = {}
@@ -430,6 +434,7 @@ class BleTransport(private val context: Context) : ScaleTransport {
         generation++
         active = false
         mode = Mode.IDLE
+        credential = null
         cleanupScan()
         cleanupGatt()
         failureCallback = {}

@@ -54,12 +54,17 @@ private class MockScaleTransport(
     override fun start(
         address: String,
         model: ScaleModel,
+        credential: ByteArray?,
         received: (ScaleFrame, Long) -> Unit,
         failure: (Int) -> Unit,
     ) {
         stop()
         if (!address.equals(this.address, ignoreCase = true) || model.id != this.model.id) {
             failure(-1)
+            return
+        }
+        if (model.requiresSecret && credential?.size != 16) {
+            failure(-4)
             return
         }
         val token = generation

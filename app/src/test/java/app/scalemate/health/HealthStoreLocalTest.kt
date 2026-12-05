@@ -75,7 +75,7 @@ class HealthStoreLocalTest {
             sql.version=4
         }
         Store(context,name).use {db->
-            assertEquals(7,db.writableDatabase.version)
+            assertEquals(8,db.writableDatabase.version)
             assertEquals("scale",db.scales().single().id)
             assertEquals(ScaleCatalog.defaultModelId,db.scales().single().modelId)
             assertEquals(70.0,db.records().single().kg,0.0)
@@ -120,7 +120,7 @@ class HealthStoreLocalTest {
         val threads=java.util.concurrent.Executors.newFixedThreadPool(3)
         try {
             val tasks=(1..3).map {threads.submit<Int> {Store(context,name).use {db->db.readableDatabase.version}}}
-            assertEquals(listOf(7,7,7),tasks.map {it.get(10,java.util.concurrent.TimeUnit.SECONDS)})
+            assertEquals(listOf(8,8,8),tasks.map {it.get(10,java.util.concurrent.TimeUnit.SECONDS)})
         }finally {threads.shutdownNow()}
     }
     @Test fun syncIndexReplacesOnlyTheRequestedRangeAndKeepsLatestState() {

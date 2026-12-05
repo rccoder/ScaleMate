@@ -24,6 +24,18 @@ interface ScaleTransport {
         model: ScaleModel,
         received: (ScaleFrame, Long) -> Unit,
         failure: (Int) -> Unit,
+    ) = start(address, model, null, received, failure)
+
+    /**
+     * [credential] is the per-device secret for models that require one.
+     * Transports that do not use it may ignore the parameter.
+     */
+    fun start(
+        address: String,
+        model: ScaleModel,
+        credential: ByteArray?,
+        received: (ScaleFrame, Long) -> Unit,
+        failure: (Int) -> Unit,
     )
 
     fun stop()

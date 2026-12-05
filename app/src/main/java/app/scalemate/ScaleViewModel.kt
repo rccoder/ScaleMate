@@ -38,15 +38,30 @@ class ScaleViewModel(application: Application): AndroidViewModel(application) {
     private var timer: Job? = null
     private var sessionId = ""
     private var sessionScale: BoundScale? = null
+    private val secrets = mutableMapOf<String, ByteArray>()
     private val syncMutex = Mutex()
     init { viewModelScope.launch { reload(); retryPending() } }
     private fun update(block: (AppState)->AppState) { mutable.value=block(mutable.value) }
     private suspend fun reload() {
         val scales = withContext(Dispatchers.IO) { store.scales() }
         val records = withContext(Dispatchers.IO) { store.records() }
-        val id = mutable.value.activeId.takeIf { x -> scales.any { it.id==x } } ?: scales.firstOrNull()?.id.orEmpty()
+        val loadedSecrets = withContext(Dispatchers.IO) {
+            scales.filter { it.hasSecret }.mapNotNull { scale ->
+                store.secret(scale.id)?.let { scale.id to it }
+            }.toMap()
+        }
+        val invalidSecrets = scales.filter { it.hasSecret && !loadedSecrets.containsKey(it.id) }.map { it.id }
+        if (invalidSecrets.isNotEmpty()) {
+            withContext(Dispatchers.IO) { invalidSecrets.forEach(store::clearSecret) }
+        }
+        val visibleScales = if (invalidSecrets.isEmpty()) scales else scales.map {
+            if (it.id in invalidSecrets) it.copy(hasSecret = false) else it
+        }
+        secrets.clear()
+        secrets.putAll(loadedSecrets)
+        val id = mutable.value.activeId.takeIf { x -> visibleScales.any { it.id==x } } ?: visibleScales.firstOrNull()?.id.orEmpty()
         prefs.edit().putString("active",id).apply()
-        update { it.copy(loaded=true,scales=scales,records=records,activeId=id,healthAllowed=health.permitted,session=if(id!=it.activeId)SessionState() else it.session,lastSavedRecordId=if(id!=it.activeId)"" else it.lastSavedRecordId) }
+        update { it.copy(loaded=true,scales=visibleScales,records=records,activeId=id,healthAllowed=health.permitted,session=if(id!=it.activeId)SessionState() else it.session,lastSavedRecordId=if(id!=it.activeId)"" else it.lastSavedRecordId) }
         listen()
     }
     fun foreground(value: Boolean) { foreground=value;if(value)listen() else stop() }
@@ -65,19 +80,36 @@ class ScaleViewModel(application: Application): AndroidViewModel(application) {
         },{ message(R.string.bluetooth_error);stop() })
         if(mutable.value.discovering) timer=viewModelScope.launch { delay(30000);ble.stop();update { it.copy(discovering=false,message=if(it.candidates.isEmpty())R.string.no_scales_found else null) };timer=null;listen() }
     }
-    fun bind(candidate: ScaleCandidate, name: String, replacing: String? = null) {
+    fun bind(candidate: ScaleCandidate, name: String, replacing: String? = null, secret: ByteArray? = null) {
         stop()
         val model=ScaleCatalog.forId(candidate.modelId) ?: ScaleCatalog.yunmai3Se
         val storedName=name.takeUnless {ScaleCatalog.forStoredName(it)!=null} ?: model.id
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if(replacing!=null) store.rebind(replacing,candidate.address,model.id,storedName.take(60))
-                    else store.bind(BoundScale(UUID.randomUUID().toString(),storedName.take(60).ifBlank { model.id },candidate.address,false,model.id))
+                    if(replacing!=null) {
+                        store.rebind(replacing,candidate.address,model.id,storedName.take(60))
+                        if (secret != null) store.setSecret(replacing, secret)
+                    } else {
+                        val id=UUID.randomUUID().toString()
+                        store.bind(BoundScale(id,storedName.take(60).ifBlank { model.id },candidate.address,false,model.id))
+                        if (secret != null) store.setSecret(id, secret)
+                    }
                 }
                 reload()
                 mutable.value.scales.find { it.address==candidate.address }?.let { select(it.id) }
+                if (secret != null) message(R.string.s400_key_saved)
             } catch(_: Exception) { message(R.string.storage_error) }
+        }
+    }
+
+    fun updateSecret(id: String, secret: ByteArray) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { store.setSecret(id, secret) }
+                reload()
+                message(R.string.s400_key_saved)
+            } catch (_: Exception) { message(R.string.storage_error) }
         }
     }
     fun rename(id: String, name: String) { if(name.isBlank()) return;viewModelScope.launch { withContext(Dispatchers.IO) { store.rename(id,name.take(60)) };reload() } }
@@ -106,12 +138,16 @@ class ScaleViewModel(application: Application): AndroidViewModel(application) {
         if(!ble.available())return
         val s=mutable.value.scales.find { it.id==mutable.value.activeId } ?: return
         val model=ScaleCatalog.forId(s.modelId) ?: return
+        if (model.requiresSecret && secrets[s.id] == null) {
+            message(R.string.s400_secret_required)
+            return
+        }
         sessionId=UUID.randomUUID().toString();sessionScale=s
         val previous=prefs.getInt("token-${s.id}",-1).takeIf { it>=0 }
         engine=WeighingSession(s.address,mutable.value.automatic && s.verified,previous)
         listening=true
         update { it.copy(listening=true,weighing=manual,session=if(manual)engine!!.state else it.session,message=null) }
-        ble.start(s.address,model,{f,t ->
+        ble.start(s.address,model,secrets[s.id],{f,t ->
             val now=SystemClock.elapsedRealtime()
             if(now-t !in 0..2000)return@start
             engine?.frame(f,t,System.currentTimeMillis())

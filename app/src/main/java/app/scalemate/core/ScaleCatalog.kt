@@ -12,6 +12,7 @@ data class ScaleModel(
     @param:StringRes val displayNameResource: Int,
     val legacyDefaultNames: Set<String>,
     val connection: ScaleConnection = ScaleConnection.ADVERTISEMENT,
+    val requiresSecret: Boolean = false,
 ) {
     /** Resolve old defaults without changing stored bindings, history, or user-defined names. */
     fun displayName(storedName: String, localizedName: String): String =
@@ -127,6 +128,15 @@ object ScaleCatalog {
         displayNameResource = R.string.model_xiaomi_mi_body_composition_scale_2,
         legacyDefaultNames = emptySet(),
     )
+    val xiaomiS400 = ScaleModel(
+        id = "xiaomi-s400-body-composition-scale",
+        manufacturer = "Xiaomi",
+        internalModel = "MJTZC01YM",
+        adapterId = XiaomiS400Broadcast.ADAPTER,
+        displayNameResource = R.string.model_xiaomi_s400_body_composition_scale,
+        legacyDefaultNames = emptySet(),
+        requiresSecret = true,
+    )
     val picoocGatt = ScaleModel(
         id = "picooc-connection-body-fat-scale",
         manufacturer = "PICOOC",
@@ -165,6 +175,7 @@ object ScaleCatalog {
             picoocGatt,
             xiaomiWeightScale2,
             xiaomiBodyScale2,
+            xiaomiS400,
             honorBodyFatScaleAh100,
             realmeSmartScale,
             etekcityFit8S,

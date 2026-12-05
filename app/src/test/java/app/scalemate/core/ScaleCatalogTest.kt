@@ -20,6 +20,7 @@ class ScaleCatalogTest {
                 ScaleCatalog.picoocGatt,
                 ScaleCatalog.xiaomiWeightScale2,
                 ScaleCatalog.xiaomiBodyScale2,
+                ScaleCatalog.xiaomiS400,
                 ScaleCatalog.honorBodyFatScaleAh100,
                 ScaleCatalog.realmeSmartScale,
                 ScaleCatalog.etekcityFit8S,
@@ -74,6 +75,9 @@ class ScaleCatalogTest {
         assertSame(ScaleCatalog.realmeSmartScale, ScaleCatalog.forAdapter(RealmeGattProtocol.ADAPTER))
         assertSame(ScaleCatalog.xiaomiWeightScale2, ScaleCatalog.forAdapter(XiaomiWeightScaleBroadcast.ADAPTER))
         assertSame(ScaleCatalog.xiaomiBodyScale2, ScaleCatalog.forAdapter(XiaomiBodyScaleBroadcast.ADAPTER))
+        assertSame(ScaleCatalog.xiaomiS400, ScaleCatalog.forAdapter(XiaomiS400Broadcast.ADAPTER))
+        assertTrue(ScaleCatalog.xiaomiS400.requiresSecret)
+        assertSame(ScaleCatalog.xiaomiS400, ScaleCatalog.forInternalModel("MJTZC01YM"))
         assertSame(ScaleCatalog.yunmai3Se, ScaleCatalog.forStoredName("YUNMAI YMBS-M263"))
         for (model in ScaleCatalog.supported) assertSame(model, ScaleCatalog.forStoredName(model.id))
         assertNull(ScaleCatalog.forId(null))

@@ -71,6 +71,9 @@ private val Dark=darkColorScheme(primary=Color(0xFFA2D2B5),onPrimary=Color(0xFF0
     var devicesReturn by rememberSaveable {mutableStateOf("home")}
     var welcomeDone by rememberSaveable { mutableStateOf(false) }
     var candidate by remember {mutableStateOf<ScaleCandidate?>(null)}
+    var secretCandidate by remember {mutableStateOf<ScaleCandidate?>(null)}
+    var secretReplacing by remember {mutableStateOf<BoundScale?>(null)}
+    var secretUpdateId by remember {mutableStateOf<String?>(null)}
     var selected by remember {mutableStateOf<Measurement?>(null)}
     var rename by remember {mutableStateOf<BoundScale?>(null)}
     var name by remember {mutableStateOf("")}
@@ -182,13 +185,15 @@ private val Dark=darkColorScheme(primary=Color(0xFFA2D2B5),onPrimary=Color(0xFF0
                                 Text(displayName,style=MaterialTheme.typography.titleMedium)
                                 if(displayName!=modelName)Text(stringResource(R.string.device_model,modelName),style=MaterialTheme.typography.bodySmall)
                                 Text(stringResource(if(s.verified)R.string.verified else R.string.unverified),color=c.primary)
+                                if(ScaleCatalog.forId(s.modelId)?.requiresSecret==true && !s.hasSecret)Text(stringResource(R.string.s400_key_missing),color=c.error)
                                 Row {TextButton(onClick={vm.select(s.id);navigate("home")}){Text(stringResource(if(s.verified)R.string.select_scale else R.string.finish_scale_setup))};TextButton(onClick={rename=s;name=displayName}){Text(stringResource(R.string.rename))}}
                                 Row {TextButton(onClick={replacing=s;bluetooth{vm.discover()}}){Text(stringResource(R.string.rebind))};TextButton(onClick={vm.unbind(s.id)}){Text(stringResource(R.string.remove))}}
+                                if(ScaleCatalog.forId(s.modelId)?.requiresSecret==true)TextButton(onClick={secretCandidate=ScaleCandidate(s.address,s.modelId,0);secretReplacing=s;secretUpdateId=s.id}){Text(stringResource(if(s.hasSecret)R.string.s400_update_key else R.string.s400_configure_key))}
                             }}
                         }
                         if(state.discovering){LinearProgressIndicator(Modifier.fillMaxWidth());Text(stringResource(R.string.scanning));TextButton(onClick={vm.cancelWeighing()}){Text(stringResource(R.string.stop))}}
                         else Action(R.string.scan){bluetooth{vm.discover()}}
-                        state.candidates.values.forEach{found->OutlinedCard(onClick={candidate=found},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(scaleModelName(found.modelId));Text(stringResource(R.string.signal_without_address,found.rssi),style=MaterialTheme.typography.bodySmall)}}}
+                        state.candidates.values.forEach{found->OutlinedCard(onClick={candidate=found},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp)){Text(scaleModelName(found.modelId));if(ScaleCatalog.forId(found.modelId)?.requiresSecret==true)Text(stringResource(R.string.s400_key_required_short),style=MaterialTheme.typography.bodySmall,color=c.primary);Text(stringResource(R.string.signal_without_address,found.rssi),style=MaterialTheme.typography.bodySmall)}}}
                     }
                     "home"->{
                         if(scale==null) {Text(stringResource(R.string.no_scale),style=MaterialTheme.typography.headlineMedium);Action(R.string.add_scale){navigate("devices")}}
@@ -200,6 +205,10 @@ private val Dark=darkColorScheme(primary=Color(0xFFA2D2B5),onPrimary=Color(0xFF0
                                 Text(stringResource(R.string.setup_trial_title),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold)
                                 Text(stringResource(R.string.setup_trial_hint),color=c.onSurfaceVariant)
                                 Pill(R.string.trial_not_saved)
+                                if(ScaleCatalog.forId(scale.modelId)?.requiresSecret==true && !scale.hasSecret) {
+                                    Text(stringResource(R.string.s400_key_missing),color=c.error,style=MaterialTheme.typography.bodyMedium)
+                                    Action(R.string.s400_configure_key){secretCandidate=ScaleCandidate(scale.address,scale.modelId,0);secretReplacing=scale;secretUpdateId=scale.id}
+                                }
                             }
                             val session=state.session
                             val phase=session.phase
@@ -414,7 +423,8 @@ private val Dark=darkColorScheme(primary=Color(0xFFA2D2B5),onPrimary=Color(0xFF0
         )
         selectedFoodMeal?.let {id->SavedMealDetails(foodVm,id,onDismiss={selectedFoodMeal=null},onEditDraft={openFoodEditor("editor")},authorize=authorizeNutrition)}
         if(weightSyncGuide)AlertDialog(onDismissRequest={weightSyncGuide=false},title={Text(stringResource(R.string.records_weight_saved))},text={Text(stringResource(R.string.records_weight_sync_guide))},confirmButton={TextButton(onClick={weightSyncGuide=false;authorize()}){Text(stringResource(R.string.authorize))}},dismissButton={TextButton(onClick={weightSyncGuide=false}){Text(stringResource(R.string.food_continue_local))}})
-        candidate?.let{found->val modelName=scaleModelName(found.modelId);AlertDialog(onDismissRequest={candidate=null},title={Text(stringResource(R.string.confirm_scale))},text={Text(stringResource(R.string.confirm_model,modelName))},confirmButton={TextButton(onClick={vm.bind(found,replacing?.name ?: found.modelId,replacing?.id);candidate=null;replacing=null;navigate("home")}){Text(stringResource(R.string.bind))}},dismissButton={TextButton(onClick={candidate=null}){Text(stringResource(R.string.cancel))}})}
+        candidate?.let{found->val modelName=scaleModelName(found.modelId);AlertDialog(onDismissRequest={candidate=null},title={Text(stringResource(R.string.confirm_scale))},text={Text(stringResource(R.string.confirm_model,modelName))},confirmButton={TextButton(onClick={if(ScaleCatalog.forId(found.modelId)?.requiresSecret==true){secretCandidate=found;secretReplacing=replacing;secretUpdateId=null;candidate=null;replacing=null}else{vm.bind(found,replacing?.name ?: found.modelId,replacing?.id);candidate=null;replacing=null;navigate("home")}}){Text(stringResource(R.string.bind))}},dismissButton={TextButton(onClick={candidate=null}){Text(stringResource(R.string.cancel))}})}
+        secretCandidate?.let{found->ScaleSecretDialog(modelName=scaleModelName(found.modelId),onDismiss={secretCandidate=null;secretReplacing=null;secretUpdateId=null},onConfirm={secret->val target=secretReplacing;val updateId=secretUpdateId;if(updateId!=null){if(secret!=null)vm.updateSecret(updateId,secret)}else{vm.bind(found,target?.name ?: found.modelId,target?.id,secret);navigate("home")};secretCandidate=null;secretReplacing=null;secretUpdateId=null})}
         if(rename!=null)AlertDialog(onDismissRequest={rename=null},title={Text(stringResource(R.string.rename))},text={OutlinedTextField(value=name,onValueChange={name=it.take(60)},label={Text(stringResource(R.string.name))},singleLine=true)},confirmButton={TextButton(enabled=name.isNotBlank(),onClick={vm.rename(rename!!.id,name);rename=null}){Text(stringResource(R.string.save))}},dismissButton={TextButton(onClick={rename=null}){Text(stringResource(R.string.cancel))}})
         if(choose)AlertDialog(onDismissRequest={choose=false},title={Text(stringResource(R.string.select_scale))},text={Column{state.scales.forEach{s->TextButton(onClick={vm.select(s.id);choose=false}){Text(scaleDisplayName(s.name,s.modelId))}};TextButton(onClick={choose=false;navigate("devices")}){Text(stringResource(R.string.add_scale))}}},confirmButton={TextButton(onClick={choose=false}){Text(stringResource(R.string.done))}})
         if(setupChoice && settingUp && state.session.phase==Phase.STABLE)AlertDialog(

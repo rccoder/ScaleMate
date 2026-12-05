@@ -72,20 +72,28 @@ class XiaomiCloudClientTest {
         val (fake, client) = fakeClient()
         fake.loginResponses(
             step2 = JSONObject()
-                .put("notificationUrl", "https://account.xiaomi.com/identity/authStart?context=ctx-1")
+                .put(
+                    "notificationUrl",
+                    "https://account.xiaomi.com/identity/authStart?context=ctx-1",
+                )
                 .toString(),
         )
 
         val first = client.login("user", "secret".toCharArray(), "cn")
         assertTrue(first is XiaomiStepResult.EmailCode)
         assertTrue(fake.paths().any { it.endsWith("/identity/list") })
+        assertTrue(fake.paths().any { it.endsWith("/identity/auth/verifyEmail") })
         assertTrue(fake.paths().any { it.endsWith("/identity/auth/sendEmailTicket") })
 
         fake.deviceResponses()
         val second = client.submitEmailCode("123456")
         assertTrue(second is XiaomiStepResult.Devices)
-        assertTrue(fake.paths().any { it.endsWith("/identity/auth/verifyEmail") })
-        assertTrue(fake.paths().any { it.endsWith("/identity/result/check") })
+        val verify = fake.calls.last {
+            it.method == "POST" && it.url.contains("/identity/auth/verifyEmail")
+        }
+        assertTrue(verify.url.contains("ticket=123456"))
+        assertTrue(verify.url.contains("_flag=8"))
+        assertTrue(verify.cookies["identity_session"] == "session-1")
     }
 
     @Test
@@ -213,27 +221,26 @@ class XiaomiCloudClientTest {
                     headers = emptyMap(),
                     setCookies = listOf("serviceToken=$serviceToken; domain=.sts.api.io.mi.com"),
                 )
-                path.endsWith("/identity/authStart") -> json("{}")
-                path.endsWith("/identity/list") -> json("{}")
+                path.endsWith("/identity/list") -> json(
+                    JSONObject().put("code", 2).put("flag", 8).toString(),
+                    listOf("identity_session=session-1; domain=account.xiaomi.com"),
+                )
                 path.endsWith("/identity/auth/sendEmailTicket") -> json("{\"code\":0}")
-                path.endsWith("/identity/auth/verifyEmail") -> json(
-                    JSONObject()
-                        .put(
-                            "location",
-                            "https://account.xiaomi.com/identity/result/check?context=ctx-1",
-                        )
-                        .toString(),
-                )
-                path.endsWith("/identity/result/check") -> XiaomiHttpResponse(
-                    code = 302,
-                    body = "",
-                    bodyBytes = ByteArray(0),
-                    location = "https://account.xiaomi.com/pass/serviceLoginAuth2/end?ticket=end",
-                    headers = emptyMap(),
-                    setCookies = emptyList(),
-                )
+                path.endsWith("/identity/auth/verifyEmail") -> if (call.method == "GET") {
+                    json("{\"code\":0}")
+                } else {
+                    json(
+                        JSONObject()
+                            .put("code", 0)
+                            .put(
+                                "location",
+                                "https://account.xiaomi.com/pass/serviceLoginAuth2/end?ticket=end",
+                            )
+                            .toString(),
+                    )
+                }
                 path.endsWith("/serviceLoginAuth2/end") -> XiaomiHttpResponse(
-                    code = 200,
+                    code = 302,
                     body = "",
                     bodyBytes = ByteArray(0),
                     location = stsLocation,
@@ -284,13 +291,13 @@ class XiaomiCloudClientTest {
             )
         }
 
-        private fun json(body: String) = XiaomiHttpResponse(
+        private fun json(body: String, setCookies: List<String> = emptyList()) = XiaomiHttpResponse(
             code = 200,
             body = body,
             bodyBytes = body.toByteArray(),
             location = null,
             headers = emptyMap(),
-            setCookies = emptyList(),
+            setCookies = setCookies,
         )
 
         private fun query(url: String): Map<String, String> =

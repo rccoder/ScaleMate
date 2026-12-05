@@ -10,7 +10,6 @@ import java.io.IOException
 import java.net.URI
 import java.net.URLDecoder
 import java.security.SecureRandom
-import kotlin.math.min
 
 /**
  * Talks to Xiaomi's Mi Cloud account API to read the BLE bindkey of a scale
@@ -39,7 +38,9 @@ internal class XiaomiCloudClient(
     private var userId: String? = null
     private var serviceToken: String? = null
     private var pendingCaptchaFields: MutableMap<String, String>? = null
-    private var emailContext: String? = null
+    private var identitySession: IdentitySession? = null
+
+    private data class IdentitySession(val flag: Int, val session: String)
 
     override suspend fun login(
         username: String,
@@ -80,70 +81,59 @@ internal class XiaomiCloudClient(
     }
 
     override suspend fun submitEmailCode(code: String): XiaomiStepResult = io {
-        val context = emailContext
+        val identity = identitySession
             ?: return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
-        val ick = jar.get("ick").orEmpty()
         val params = linkedMapOf(
-            "_flag" to "8",
+            "_flag" to identity.flag.toString(),
+            "ticket" to code.trim(),
+            "trust" to "false",
             "_json" to "true",
-            "sid" to "xiaomiio",
-            "context" to context,
-            "mask" to "0",
-            "_locale" to "en_US",
-        )
-        val body = formBody(
-            linkedMapOf(
-                "_flag" to "8",
-                "ticket" to code.trim(),
-                "trust" to "false",
-                "_json" to "true",
-                "ick" to ick,
-            ),
         )
         val response = http.post(
             "$IDENTITY_VERIFY_EMAIL?${query(params)}",
             loginHeaders(),
-            body = body,
+            cookies = mapOf("identity_session" to identity.session),
         )
-        if (response.code != 200) return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
-        var finishLocation = parseJson(response.body)?.optString("location")?.takeIf { it.isNotBlank() }
+        val json = parseJson(response.body)
+        if (response.code != 200 || json == null || json.optInt("code", -1) != 0) {
+            return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
+        var nextUrl = json.optString("location").takeIf { it.isNotBlank() }
             ?: response.location?.takeIf { it.isNotBlank() }
-        if (finishLocation == null) {
-            val check = http.get(
-                "$IDENTITY_RESULT_CHECK?${query(linkedMapOf("sid" to "xiaomiio", "context" to context, "_locale" to "en_US"))}",
-                loginHeaders(),
-                followRedirects = false,
-            )
-            if (check.code in 301..302) finishLocation = check.location
-        }
-        if (finishLocation == null) return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+            ?: return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
 
-        val endUrl = if (finishLocation.contains("identity/result/check")) {
-            http.get(finishLocation, loginHeaders(), followRedirects = false).location
-        } else {
-            finishLocation
-        } ?: return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
-
-        var end = http.get(endUrl, loginHeaders(), followRedirects = false)
-        if (end.code == 200 && end.body.contains("Xiaomi Account - Tips")) {
-            end = http.get(endUrl, loginHeaders(), followRedirects = false)
+        var extension: String? = null
+        var finalBody = ""
+        var hops = 0
+        while (hops < 6) {
+            val hop = http.get(nextUrl, loginHeaders(), followRedirects = false)
+            if (extension == null) {
+                extension = hop.headers["extension-pragma"]
+            }
+            val location = hop.location
+            if (hop.code in 301..308 && !location.isNullOrBlank()) {
+                nextUrl = URI(nextUrl).resolve(location).toString()
+                hops++
+                continue
+            }
+            finalBody = hop.body
+            if (hop.code != 200) return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+            break
         }
-        val extension = end.headers["extension-pragma"]
+        if (finalBody.trim() != "ok") {
+            return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
+
         val newSecurity = extension?.let { parseJson(it)?.optString("ssecurity") }
             ?.takeIf { it.isNotBlank() }
             ?: return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
         ssecurity = newSecurity
-
-        val stsUrl = end.location?.takeIf { it.isNotBlank() } ?: extractStsUrl(end.body)
-            ?: return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
-        val sts = http.get(stsUrl, loginHeaders(), followRedirects = true)
-        if (sts.code != 200) return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
         val token = jar.get("serviceToken")?.takeIf { it.isNotBlank() }
             ?: return@io XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
         serviceToken = token
         installTokenCookies(token)
         userId = userId ?: jar.get("userId")
-        emailContext = null
+        identitySession = null
         listDevicesLocked()
     }
 
@@ -257,36 +247,55 @@ internal class XiaomiCloudClient(
     }
 
     private fun startEmailFlow(notificationUrl: String): XiaomiStepResult {
-        val context = queryParam(notificationUrl, "context")
+        val listUrl = when {
+            notificationUrl.contains("/fe/service/identity/authStart") ->
+                notificationUrl.replace("/fe/service/identity/authStart", "/identity/list")
+            notificationUrl.contains("/identity/authStart") ->
+                notificationUrl.replace("/identity/authStart", "/identity/list")
+            else -> {
+                val context = rawQueryParam(notificationUrl, "context")
+                    ?: return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+                "$IDENTITY_LIST?${query(linkedMapOf("sid" to "xiaomiio", "context" to context, "_locale" to "en_US"))}"
+            }
+        }
+        val listResponse = http.get(listUrl, loginHeaders())
+        val listJson = parseJson(listResponse.body)
+        if (listJson == null) return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        if (listJson.optInt("code", -1) != 2) {
+            return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
+        val flag = listJson.optInt("flag", -1)
+        if (flag != IDENTITY_FLAG_EMAIL) {
+            return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
+        val session = jar.get("identity_session")?.takeIf { it.isNotBlank() }
             ?: return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
-        emailContext = context
-        http.get(notificationUrl, loginHeaders(), followRedirects = true)
-        http.get(
-            "$IDENTITY_LIST?${query(linkedMapOf("sid" to "xiaomiio", "context" to context, "_locale" to "en_US"))}",
+        identitySession = IdentitySession(flag, session)
+
+        val prime = http.get(
+            "$IDENTITY_VERIFY_EMAIL?${query(linkedMapOf("_flag" to flag.toString(), "_json" to "true"))}",
             loginHeaders(),
+            cookies = mapOf("identity_session" to session),
         )
-        val ick = jar.get("ick").orEmpty()
-        val params = linkedMapOf(
-            "_dc" to System.currentTimeMillis().toString(),
-            "sid" to "xiaomiio",
-            "context" to context,
-            "mask" to "0",
-            "_locale" to "en_US",
-        )
-        val body = formBody(
-            linkedMapOf(
-                "retry" to "0",
-                "icode" to "",
-                "_json" to "true",
-                "ick" to ick,
-            ),
-        )
+        val primeJson = parseJson(prime.body)
+        if (prime.code != 200 || primeJson == null || primeJson.optInt("code", -1) != 0) {
+            return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
+
         val response = http.post(
-            "$IDENTITY_SEND_EMAIL_TICKET?${query(params)}",
+            IDENTITY_SEND_EMAIL_TICKET,
             loginHeaders(),
-            body = body,
+            cookies = mapOf("identity_session" to session),
+            body = formBody(linkedMapOf("retry" to "0", "icode" to "", "_json" to "true")),
         )
-        if (response.code != 200) return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        val json = parseJson(response.body)
+        if (response.code != 200 || json == null) {
+            return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
+        if (json.has("captchaUrl")) return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        if (json.optInt("code", -1) != 0) {
+            return XiaomiStepResult.Failure(XiaomiFailure.EMAIL_CODE)
+        }
         return XiaomiStepResult.EmailCode()
     }
 
@@ -442,7 +451,7 @@ internal class XiaomiCloudClient(
         serviceToken = null
         sign = null
         pendingCaptchaFields = null
-        emailContext = null
+        identitySession = null
     }
 
     private suspend fun io(block: () -> XiaomiStepResult): XiaomiStepResult =
@@ -452,11 +461,11 @@ internal class XiaomiCloudClient(
                     block()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: IOException) {
+                } catch (_: IOException) {
                     XiaomiStepResult.Failure(XiaomiFailure.NETWORK)
-                } catch (e: XiaomiApiException) {
+                } catch (_: XiaomiApiException) {
                     XiaomiStepResult.Failure(XiaomiFailure.API)
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     XiaomiStepResult.Failure(XiaomiFailure.UNKNOWN)
                 }
             }
@@ -483,8 +492,8 @@ internal class XiaomiCloudClient(
         null
     }
 
-    private fun queryParam(url: String, name: String): String? = try {
-        URI(url).rawQuery?.split('&')?.firstNotNullOfOrNull { part ->
+    private fun rawQueryParam(url: String, name: String): String? = try {
+        url.substringAfter('?', "").split('&').firstNotNullOfOrNull { part ->
             val separator = part.indexOf('=')
             if (separator <= 0) return@firstNotNullOfOrNull null
             val key = URLDecoder.decode(part.substring(0, separator), "UTF-8")
@@ -493,19 +502,6 @@ internal class XiaomiCloudClient(
         }
     } catch (e: Exception) {
         null
-    }
-
-    private fun extractStsUrl(body: String): String? {
-        val marker = "https://sts.api.io.mi.com/sts"
-        val start = body.indexOf(marker)
-        if (start < 0) return null
-        var end = start + marker.length
-        while (end < body.length) {
-            val ch = body[end]
-            if (ch == '"' || ch == '\'' || ch == '<' || ch.isWhitespace()) break
-            end++
-        }
-        return body.substring(start, min(end, body.length))
     }
 
     private fun numericOrString(value: String): Any =
@@ -533,7 +529,7 @@ internal class XiaomiCloudClient(
         const val IDENTITY_LIST = "$ACCOUNT_ORIGIN/identity/list"
         const val IDENTITY_SEND_EMAIL_TICKET = "$ACCOUNT_ORIGIN/identity/auth/sendEmailTicket"
         const val IDENTITY_VERIFY_EMAIL = "$ACCOUNT_ORIGIN/identity/auth/verifyEmail"
-        const val IDENTITY_RESULT_CHECK = "$ACCOUNT_ORIGIN/identity/result/check"
+        const val IDENTITY_FLAG_EMAIL = 8
         const val SDK_VERSION = "accountsdk-18.8.15"
         val REGIONS = listOf("cn", "de", "us", "ru", "tw", "sg", "in", "i2")
     }

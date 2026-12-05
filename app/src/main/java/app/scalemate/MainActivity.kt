@@ -45,10 +45,7 @@ class MainActivity: ComponentActivity() {
             intent.getStringExtra("mockScaleModelId"),
         )
         app.scalemate.xiaomi.XiaomiKeyProviders.installMock(
-            BuildConfig.DEBUG && (
-                intent.getBooleanExtra("mockXiaomi", false) ||
-                    intent.getBooleanExtra("mockScales", false)
-                ),
+            BuildConfig.DEBUG && intent.getBooleanExtra("mockXiaomi", false),
         )
         model=ViewModelProvider(this)[ScaleViewModel::class.java]
         foodModel=ViewModelProvider(this)[FoodViewModel::class.java]

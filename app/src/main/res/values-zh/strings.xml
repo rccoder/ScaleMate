@@ -149,6 +149,9 @@
     <string name="s400_captcha_title">输入图片验证码</string>
     <string name="s400_captcha_intro">小米要求输入图片中的字符。验证码由小米登录服务器提供，称伴不会保存。</string>
     <string name="s400_captcha_label">验证码（区分大小写）</string>
+    <string name="s400_captcha_image_desc">小米图片验证码</string>
+    <string name="s400_captcha_enlarge">放大验证码</string>
+    <string name="s400_captcha_shrink">缩小验证码</string>
     <string name="s400_captcha_action">验证</string>
     <string name="s400_captcha_restart">重新登录</string>
     <string name="s400_email_title">输入邮箱验证码</string>

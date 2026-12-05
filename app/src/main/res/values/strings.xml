@@ -149,6 +149,9 @@
     <string name="s400_captcha_title">Enter the image code</string>
     <string name="s400_captcha_intro">Xiaomi asks for the characters in the image. The code comes from Xiaomi\'s login server and is not saved by ScaleMate.</string>
     <string name="s400_captcha_label">Verification code (case-sensitive)</string>
+    <string name="s400_captcha_image_desc">Xiaomi image verification code</string>
+    <string name="s400_captcha_enlarge">Enlarge code</string>
+    <string name="s400_captcha_shrink">Shrink code</string>
     <string name="s400_captcha_action">Verify</string>
     <string name="s400_captcha_restart">Sign in again</string>
     <string name="s400_email_title">Enter the email code</string>

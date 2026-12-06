@@ -1,0 +1,53 @@
+{
+  "tag": "v0.4.4",
+  "asset": "ScaleMate.apk",
+  "sha256": "77bcde1ca73580549fd94a0efa8861209cf70dae342ce4bee090e253191df8e3",
+  "sizeBytes": 26665108,
+  "sources": [
+    {
+      "source": "github-official",
+      "url": "https://github.com/rccoder/ScaleMate/releases/download/v0.4.4/ScaleMate.apk",
+      "ok": true,
+      "sizeBytes": 26665108,
+      "elapsedSeconds": 3.2,
+      "contentLength": 26665108
+    },
+    {
+      "source": "gh-proxy-com",
+      "url": "https://gh-proxy.com/https://github.com/rccoder/ScaleMate/releases/download/v0.4.4/ScaleMate.apk",
+      "ok": true,
+      "sizeBytes": 26665108,
+      "elapsedSeconds": 3.9,
+      "contentLength": 26665108
+    },
+    {
+      "source": "ghfast-top",
+      "url": "https://ghfast.top/https://github.com/rccoder/ScaleMate/releases/download/v0.4.4/ScaleMate.apk",
+      "ok": false,
+      "elapsedSeconds": 95.5,
+      "error": "TimeoutError: Total route deadline exceeded (90.0s)"
+    },
+    {
+      "source": "ghproxy-net",
+      "url": "https://ghproxy.net/https://github.com/rccoder/ScaleMate/releases/download/v0.4.4/ScaleMate.apk",
+      "ok": false,
+      "elapsedSeconds": 90.0,
+      "error": "TimeoutError: Total route deadline exceeded (90.0s)"
+    },
+    {
+      "source": "gh-llkk-cc",
+      "url": "https://gh.llkk.cc/https://github.com/rccoder/ScaleMate/releases/download/v0.4.4/ScaleMate.apk",
+      "ok": false,
+      "elapsedSeconds": 20.1,
+      "error": "HTTPError: HTTP Error 522: <none>"
+    },
+    {
+      "source": "gh-proxy-org",
+      "url": "https://gh-proxy.org/https://github.com/rccoder/ScaleMate/releases/download/v0.4.4/ScaleMate.apk",
+      "ok": true,
+      "sizeBytes": 26665108,
+      "elapsedSeconds": 2.1,
+      "contentLength": 26665108
+    }
+  ]
+}

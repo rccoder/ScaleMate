@@ -1,0 +1,17 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=ScaleMate, OU=Android, O=rccoder
+Signer #1 certificate SHA-256 digest: 9836e7ea5e5dc782be63e7b21c39cb0fa9f6a9633d18952664e83cfaa8172ed5
+Signer #1 certificate SHA-1 digest: 521d56f770ebe9817c0ef82433106e40f30dc134
+Signer #1 certificate MD5 digest: e87300ef262077604e0883eabd41b5ff
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: 159749322f1e08c8ef648ba4de38cf295d98ff098ac1f5220f84f664d1c27c7f
+Signer #1 public key SHA-1 digest: e6785bbd0efe17e58f8e5a37c08da74f18039e27
+Signer #1 public key MD5 digest: f8480ff5c622a59970a32933618f5704
